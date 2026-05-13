@@ -275,12 +275,12 @@ namespace CMLab3 {
 
             rtbTest->SelectionFont = gcnew Drawing::Font("Consolas", 9.0f);
             rtbTest->SelectionColor = Color::Black;
-            rtbTest->AppendText(L"Вариант 1\r\n");
-            rtbTest->AppendText(L"ξ = 0.4,  μ₁ = 0,  μ₂ = 1\r\n\r\n");
+            rtbTest->AppendText(L"Вариант 4\r\n");
+            rtbTest->AppendText(L"ξ = 0.5,  μ₁ = 0,  μ₂ = 0\r\n\r\n");
             if (checkMixed->Checked) {
                 rtbTest->AppendText(L"Параметры смешанной краевой задачи:\r\n");
-                rtbTest->AppendText(L"γ₁ = 1,  γ₂ = 1\r\n");
-                rtbTest->AppendText(L"θ₁ = 1,  θ₂ = 0\r\n\r\n");
+                rtbTest->AppendText(L"γ₁ = 2,  γ₂ = 4\r\n");
+                rtbTest->AppendText(L"θ₁ = 2,  θ₂ = 4\r\n\r\n");
             }
             rtbTest->AppendText(L"Кусочно-постоянные коэффициенты\r\n");
             rtbTest->AppendText(L"(пределы в точке разрыва ξ):\r\n");
@@ -416,14 +416,14 @@ namespace CMLab3 {
             rtbMain->AppendText(L"══════════════════════════════════\r\n");
             rtbMain->SelectionFont = gcnew Drawing::Font("Consolas", 9.0f);
             rtbMain->SelectionColor = Color::Black;
-            rtbMain->AppendText(L"Вариант 1:\r\n");
-            rtbMain->AppendText(L"  k₁(x)=x+1,  k₂(x)=x\r\n");
-            rtbMain->AppendText(L"  q₁(x)=x,    q₂(x)=x²\r\n");
-            rtbMain->AppendText(L"  f₁(x)=x,    f₂(x)=e⁻ˣ\r\n\r\n");
+            rtbMain->AppendText(L"Вариант 4:\r\n");
+            rtbMain->AppendText(L"  k₁(x)=(x+1)²,  k₂(x)=x²\r\n");
+            rtbMain->AppendText(L"  q₁(x)=e⁻ˣ√e,    q₂(x)=/eˣ√e\r\n");
+            rtbMain->AppendText(L"  f₁(x)=cos(πx),    f₂(x)=1\r\n\r\n");
             if (checkMixed->Checked) {
                 rtbMain->AppendText(L"Параметры смешанной краевой задачи:\r\n");
-                rtbMain->AppendText(L"γ₁ = 1,  γ₂ = 1\r\n");
-                rtbMain->AppendText(L"θ₁ = 1,  θ₂ = 0\r\n\r\n");
+                rtbMain->AppendText(L"γ₁ = 2,  γ₂ = 4\r\n");
+                rtbMain->AppendText(L"θ₁ = 2,  θ₂ = 4\r\n\r\n");
             }
 
             rtbMain->SelectionFont = gcnew Drawing::Font("Consolas", 9.5f, FontStyle::Bold);

@@ -109,7 +109,7 @@ static double integrate(std::function<double(double)> fn,
 {
     // Split at XI if it falls strictly inside (a,b)
     std::vector<double> pts = { a };
-    if (XI > a + 1e-14 && XI < b - 1e-14) pts.push_back(XI);
+    if (XI > a + 1e-7 && XI < b - 1e-7) pts.push_back(XI);
     pts.push_back(b);
 
     double result = 0.0;
@@ -169,7 +169,11 @@ static Grid buildGrid(int n,
     for (int i = 0; i < n; i++) Kh[i] = Khalf(g.x[i], g.x[i + 1], h, k_fn);
 
     g.a.resize(n + 1, 0);
-    g.d.resize(n + 1, 0); g.phi.resize(n + 1, 0);
+    g.d.resize(n + 1, 0); 
+    g.phi.resize(n + 1, 0);
+
+    g.d[0] = 1 / (0.5 * h) * integrate(q1, 0, 0.5 * h, 200);
+    g.phi[0] = 1 / (0.5 * h) * integrate(f1, 0, 0.5 * h, 200);
 
     for (int i = 1; i < n; i++) {
         g.a[i] = Kh[i - 1] / (h * h);
@@ -184,7 +188,11 @@ static Grid buildGrid(int n,
             g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
         }
     }
+
     g.a[n] = Kh[n - 1] / (h * h);
+    g.d[n] = 1 / (0.5 * h) * integrate(q2, n - 0.5 * h, n, 200);
+    g.phi[n] = 1 / (0.5 * h) * integrate(f2, n - 0.5 * h, n, 200);
+
     return g;
 }
 
@@ -195,7 +203,7 @@ static Grid buildGrid(int n,
 // Граничные условия: v[0]=mu1, v[n]=mu2
 // ─────────────────────────────────────────────────────────────
 
-static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mixed)
+static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mixed, bool isTest)
 {
     int n = g.n;
     double h = 1.0 / n;
@@ -204,8 +212,14 @@ static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mi
     // Forward sweep: alpha[i]=c_i/D_i*, beta[i]=rhs_i*/D_i*
     std::vector<double> al(n + 1, 0), be(n + 1, 0);
     if (mixed) {
-        al[1] = k1(0) / (h * (GAMMA1 + k1(0) / h));
-        be[1] = (GAMMA1 * THETA1) / (GAMMA1 + k1(0) / h);
+        if (isTest) {
+            al[1] = (k1(0) / h) / (GAMMA1 + k1(0) / h);
+            be[1] = (GAMMA1 * THETA1) / (GAMMA1 + k1(0) / h);
+        }
+        else {
+            al[1] = (g.a[1] / h) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] / h);
+            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] / h);
+        }
     }
     else {
         al[1] = 0; be[1] = mu1;
@@ -219,9 +233,16 @@ static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mi
 
     // Backward substitution
     if (mixed) {
-        double hi2 = k2(1) / (h * (GAMMA2 + k2(1) / h));
-        double mu2 = (GAMMA2 * THETA2) / (GAMMA2 + k2(1) / h);
-        v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+        if (isTest) {
+            double hi2 = (k2(1) / h) / (GAMMA2 + k2(1) / h);
+            double mu2 = (GAMMA2 * THETA2) / (GAMMA2 + k2(1) / h);
+            v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+        }
+        else {
+            double hi2 = (g.a[n] / h) / (GAMMA2 + 0.5 * h * g.d[n] + g.a[n] / h);
+            double mu2 = (GAMMA2 * THETA2 + 0.5 * h * g.phi[n]) / (GAMMA2 + 0.5 * h * g.d[n] + g.a[n] / h);
+            v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+        }
     }
     else {
         v[n] = mu2;
@@ -246,7 +267,7 @@ struct SolveResult {
 static SolveResult solveTest(int n, bool mixed)
 {
     Grid g = buildGrid(n, kTest, qTest, fTest);
-    auto v = thomas(g, MU1, MU2, mixed);
+    auto v = thomas(g, MU1, MU2, mixed, true);
 
     SolveResult res;
     res.n = n; res.x = g.x; res.v = v; res.eps1 = 0; res.maxIdx = 0;
@@ -264,8 +285,8 @@ static SolveResult solveMain(int n, bool mixed)
 {
     Grid g = buildGrid(n, kMain, qMain, fMain);
     Grid g2 = buildGrid(2 * n, kMain, qMain, fMain);
-    auto v = thomas(g, MU1, MU2, mixed);
-    auto v2 = thomas(g2, MU1, MU2, mixed);
+    auto v = thomas(g, MU1, MU2, mixed, false);
+    auto v2 = thomas(g2, MU1, MU2, mixed, false);
 
     SolveResult res;
     res.n = n; res.x = g.x; res.v = v; res.eps2 = 0; res.maxIdx = 0;
