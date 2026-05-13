@@ -1,0 +1,273 @@
+#pragma once
+#include <vector>
+#include <cmath>
+#include <algorithm>
+#include <functional>
+
+static const double XI = 0.4;
+static const double MU1 = 0.0;
+static const double MU2 = 1.0;
+static const double GAMMA1 = 1e10;
+static const double GAMMA2 = 1e10;
+static const double THETA1 = 1.0;
+static const double THETA2 = 0.0;
+
+// ── Коэффициенты основной задачи ──
+static double k1(double x) { return x + 1.0; }
+static double k2(double x) { return x; }
+static double q1(double x) { return x; }
+static double q2(double x) { return x * x; }
+static double f1(double x) { return x; }
+static double f2(double x) { return std::exp(-x); }
+
+static double kMain(double x) { return x < XI ? k1(x) : k2(x); }
+static double qMain(double x) { return x < XI ? q1(x) : q2(x); }
+static double fMain(double x) { return x < XI ? f1(x) : f2(x); }
+
+// ── Коэффициенты тестовой задачи (кусочно-постоянные = пределы в xi) ──
+static const double K1S = XI + 1.0;           // 1.4
+static const double K2S = XI;                  // 0.4
+static const double Q1S = XI;                  // 0.4
+static const double Q2S = XI * XI;               // 0.16
+static const double F1S = XI;                  // 0.4
+static const double F2S = std::exp(-XI);       // ≈0.6703
+
+static double kTest(double x) { return x < XI ? K1S : K2S; }
+static double qTest(double x) { return x < XI ? Q1S : Q2S; }
+static double fTest(double x) { return x < XI ? F1S : F2S; }
+
+// ─────────────────────────────────────────────────────────────
+// Аналитическое решение тестовой задачи
+//
+// На [0, xi]:  k1*u'' - q1*u = -f1  =>  u1 = A1*cosh(a1*x)+B1*sinh(a1*x)+P1
+//              a1=sqrt(Q1S/K1S),  P1=F1S/Q1S
+// На [xi, 1]: k2*u'' - q2*u = -f2  =>  u2 = A2*cosh(a2*s)+B2*sinh(a2*s)+P2
+//              s=x-xi,  a2=sqrt(Q2S/K2S),  P2=F2S/Q2S
+//
+// Условия: u1(0)=mu1, u2(1-xi)=mu2, u1(xi)=u2(0), k1*u1'(xi)=k2*u2'(0)
+// ─────────────────────────────────────────────────────────────
+
+struct AnalyticCoeffs { double A1, B1, A2, B2, a1, a2, P1, P2; };
+static AnalyticCoeffs gAC;
+static bool gACinit = false;
+
+static void initAnalytic()
+{
+    if (gACinit) return;
+    gACinit = true;
+    double a1 = std::sqrt(Q1S / K1S);   // sqrt(0.4/1.4)
+    double a2 = std::sqrt(Q2S / K2S);   // sqrt(0.16/0.4)
+    double P1 = F1S / Q1S;              // 0.4/0.4 = 1.0
+    double P2 = F2S / Q2S;              // exp(-0.4)/0.16
+
+    // A1 = mu1 - P1
+    double A1 = MU1 - P1;
+
+    // At x=xi (s=0):
+    //   u2(0) = A2+P2 = A1*cosh(a1*xi)+B1*sinh(a1*xi)+P1          ...(1)
+    //   k2*B2*a2     = k1*(A1*a1*sinh(a1*xi)+B1*a1*cosh(a1*xi))  ...(2)
+    // At s=L=1-xi:
+    //   A2*cosh(a2*L)+B2*sinh(a2*L)+P2 = mu2                       ...(3)
+
+    double xi = XI, L = 1.0 - xi;
+    double ch1 = std::cosh(a1 * xi), sh1 = std::sinh(a1 * xi);
+    double ch2 = std::cosh(a2 * L), sh2 = std::sinh(a2 * L);
+    double ratio = K1S * a1 / (K2S * a2);  // k1*a1/(k2*a2)
+
+    // From (1): A2 = A1*ch1 + B1*sh1 + P1 - P2
+    // From (2): B2 = ratio*(A1*sh1 + B1*ch1)
+    // Substitute into (3):
+    //  (A1*ch1+B1*sh1+P1-P2)*ch2 + ratio*(A1*sh1+B1*ch1)*sh2 + P2 = mu2
+    // Collect B1:
+    double rhs = MU2 - P2 - A1 * ch1 * ch2 - (P1 - P2) * ch2 - ratio * A1 * sh1 * sh2;
+    double coef = sh1 * ch2 + ratio * ch1 * sh2;
+    double B1 = rhs / coef;
+
+    double A2 = A1 * ch1 + B1 * sh1 + P1 - P2;
+    double B2 = ratio * (A1 * sh1 + B1 * ch1);
+
+    gAC = { A1,B1,A2,B2,a1,a2,P1,P2 };
+}
+
+static double uAnalytic(double x)
+{
+    initAnalytic();
+    auto& c = gAC;
+    if (x <= XI) return c.A1 * std::cosh(c.a1 * x) + c.B1 * std::sinh(c.a1 * x) + c.P1;
+    double s = x - XI;
+    return c.A2 * std::cosh(c.a2 * s) + c.B2 * std::sinh(c.a2 * s) + c.P2;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Составное правило Симпсона с разбиением в точке разрыва
+// ─────────────────────────────────────────────────────────────
+
+static double integrate(std::function<double(double)> fn,
+    double a, double b,
+    int subPerSeg = 100)
+{
+    // Split at XI if it falls strictly inside (a,b)
+    std::vector<double> pts = { a };
+    if (XI > a + 1e-14 && XI < b - 1e-14) pts.push_back(XI);
+    pts.push_back(b);
+
+    double result = 0.0;
+    for (int s = 0; s + 1 < (int)pts.size(); s++) {
+        double L = pts[s], R = pts[s + 1];
+        int m = subPerSeg; if (m % 2) m++;
+        double h = (R - L) / m;
+        double sum = fn(L) + fn(R);
+        for (int j = 1; j < m; j++)
+            sum += (j % 2 == 0 ? 2.0 : 4.0) * fn(L + j * h);
+        result += sum * h / 3.0;
+    }
+    return result;
+}
+
+// K_{i+1/2} = h / ∫_{x_i}^{x_{i+1}} dx/k(x)   (harmonic mean)
+static double Khalf(double xl, double xr, double h,
+    std::function<double(double)> k_fn)
+{
+    double inv = integrate([&](double x) { return 1.0 / k_fn(x); }, xl, xr, 200);
+    return h / inv;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Построение разностной схемы методом баланса
+// Узлы: x_i=i*h, i=0..n
+// Полуузлы: x_{i±1/2}
+//
+// Для i=1..n-1:
+//   -a_i*v_{i-1} + (a_i+c_i+d_i)*v_i - c_i*v_{i+1} = phi_i
+//
+//   a_i = K_{i-1/2}/h
+//   c_i = K_{i+1/2}/h
+//   d_i = ∫_{x_{i-1/2}}^{x_{i+1/2}} q(x)dx
+//   phi_i = ∫_{x_{i-1/2}}^{x_{i+1/2}} f(x)dx
+// ─────────────────────────────────────────────────────────────
+
+struct Grid {
+    int n;
+    std::vector<double> x;
+    std::vector<double> a, d, phi;  // scheme coefficients
+};
+
+static Grid buildGrid(int n,
+    std::function<double(double)> k_fn,
+    std::function<double(double)> q_fn,
+    std::function<double(double)> f_fn)
+{
+    Grid g;
+    g.n = n;
+    double h = 1.0 / n;
+    g.x.resize(n + 1);
+    for (int i = 0; i <= n; i++) g.x[i] = i * h;
+
+    // Precompute harmonic-mean K at half-nodes
+    std::vector<double> Kh(n);
+    for (int i = 0; i < n; i++) Kh[i] = Khalf(g.x[i], g.x[i + 1], h, k_fn);
+
+    g.a.resize(n + 1, 0);
+    g.d.resize(n + 1, 0); g.phi.resize(n + 1, 0);
+
+    for (int i = 1; i < n; i++) {
+        g.a[i] = Kh[i - 1] / (h * h);
+        double xl = g.x[i] - 0.5 * h;
+        double xr = g.x[i] + 0.5 * h;
+        g.d[i] = integrate(q_fn, xl, xr, 200) / h;
+        g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
+    }
+    g.a[n] = Kh[n - 1] / (h * h);
+    return g;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Метод прогонки (Thomas algorithm)
+// Система: -a_i*v_{i-1} + D_i*v_i - c_i*v_{i+1} = phi_i
+//   D_i = a_i+c_i+d_i
+// Граничные условия: v[0]=mu1, v[n]=mu2
+// ─────────────────────────────────────────────────────────────
+
+static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mixed)
+{
+    int n = g.n;
+    double h = 1.0 / n;
+    std::vector<double> v(n + 1, 0);
+
+    // Forward sweep: alpha[i]=c_i/D_i*, beta[i]=rhs_i*/D_i*
+    std::vector<double> al(n + 1, 0), be(n + 1, 0);
+    if (mixed) {
+        al[1] = k1(0) / (h * (GAMMA1 + k1(0) / h));
+        be[1] = (GAMMA1 * THETA1) / (GAMMA1 + k1(0) / h);
+    }
+    else {
+        al[1] = 0; be[1] = mu1;
+    }
+    
+    for (int i = 1; i <= n - 1; i++) {
+        double D = g.a[i] + g.a[i + 1] + g.d[i] - g.a[i] * al[i];
+        al[i + 1] = g.a[i + 1] / D;
+        be[i + 1] = (g.phi[i] + g.a[i] * be[i]) / D;
+    }
+
+    // Backward substitution
+    if (mixed) {
+        double hi2 = k2(1) / (h * (GAMMA2 + k2(1) / h));
+        double mu2 = (GAMMA2 * THETA2) / (GAMMA2 + k2(1) / h);
+        v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+    }
+    else {
+        v[n] = mu2;
+    }
+    for (int i = n - 1; i >= 0; i--) v[i] = al[i + 1] * v[i+1] + be[i+1];
+
+    return v;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Результаты решения
+// ─────────────────────────────────────────────────────────────
+
+struct SolveResult {
+    int n;
+    std::vector<double> x, v, v2, u;
+    double eps1, eps2;    // eps1: max|u-v|  (test);  eps2: max|v-v2| (main)
+    double maxX;
+    int    maxIdx;
+};
+
+static SolveResult solveTest(int n, bool mixed)
+{
+    Grid g = buildGrid(n, kTest, qTest, fTest);
+    auto v = thomas(g, MU1, MU2, mixed);
+
+    SolveResult res;
+    res.n = n; res.x = g.x; res.v = v; res.eps1 = 0; res.maxIdx = 0;
+    res.u.resize(n + 1);
+    for (int i = 0; i <= n; i++) {
+        res.u[i] = uAnalytic(g.x[i]);
+        double e = std::abs(res.u[i] - v[i]);
+        if (e > res.eps1) { res.eps1 = e; res.maxIdx = i; }
+    }
+    res.maxX = g.x[res.maxIdx];
+    return res;
+}
+
+static SolveResult solveMain(int n, bool mixed)
+{
+    Grid g = buildGrid(n, kMain, qMain, fMain);
+    Grid g2 = buildGrid(2 * n, kMain, qMain, fMain);
+    auto v = thomas(g, MU1, MU2, mixed);
+    auto v2 = thomas(g2, MU1, MU2, mixed);
+
+    SolveResult res;
+    res.n = n; res.x = g.x; res.v = v; res.eps2 = 0; res.maxIdx = 0;
+    res.v2.resize(n + 1);
+    for (int i = 0; i <= n; i++) {
+        res.v2[i] = v2[2 * i];
+        double e = std::abs(v[i] - v2[2 * i]);
+        if (e > res.eps2) { res.eps2 = e; res.maxIdx = i; }
+    }
+    res.maxX = g.x[res.maxIdx];
+    return res;
+}
