@@ -51,35 +51,25 @@ static double fTest(double x) { return x <= XI ? F1S : F2S; }
 struct AnalyticCoeffs { double A1, B1, A2, B2, a1, a2, P1, P2; };
 static AnalyticCoeffs gAC;
 static bool gACinit = false;
+static AnalyticCoeffs gAC_mixed;
+static bool gAC_mixed_init = false;
 
-static void initAnalytic()
+static void initAnalyticDirichlet()
 {
     if (gACinit) return;
     gACinit = true;
-    double a1 = std::sqrt(Q1S / K1S);   // sqrt(0.4/1.4)
-    double a2 = std::sqrt(Q2S / K2S);   // sqrt(0.16/0.4)
-    double P1 = F1S / Q1S;              // 0.4/0.4 = 1.0
-    double P2 = F2S / Q2S;              // exp(-0.4)/0.16
+    double a1 = std::sqrt(Q1S / K1S);
+    double a2 = std::sqrt(Q2S / K2S);
+    double P1 = F1S / Q1S;
+    double P2 = F2S / Q2S;
 
-    // A1 = mu1 - P1
     double A1 = MU1 - P1;
-
-    // At x=xi (s=0):
-    //   u2(0) = A2+P2 = A1*cosh(a1*xi)+B1*sinh(a1*xi)+P1          ...(1)
-    //   k2*B2*a2     = k1*(A1*a1*sinh(a1*xi)+B1*a1*cosh(a1*xi))  ...(2)
-    // At s=L=1-xi:
-    //   A2*cosh(a2*L)+B2*sinh(a2*L)+P2 = mu2                       ...(3)
 
     double xi = XI, L = 1.0 - xi;
     double ch1 = std::cosh(a1 * xi), sh1 = std::sinh(a1 * xi);
     double ch2 = std::cosh(a2 * L), sh2 = std::sinh(a2 * L);
-    double ratio = K1S * a1 / (K2S * a2);  // k1*a1/(k2*a2)
+    double ratio = K1S * a1 / (K2S * a2);
 
-    // From (1): A2 = A1*ch1 + B1*sh1 + P1 - P2
-    // From (2): B2 = ratio*(A1*sh1 + B1*ch1)
-    // Substitute into (3):
-    //  (A1*ch1+B1*sh1+P1-P2)*ch2 + ratio*(A1*sh1+B1*ch1)*sh2 + P2 = mu2
-    // Collect B1:
     double rhs = MU2 - P2 - A1 * ch1 * ch2 - (P1 - P2) * ch2 - ratio * A1 * sh1 * sh2;
     double coef = sh1 * ch2 + ratio * ch1 * sh2;
     double B1 = rhs / coef;
@@ -90,9 +80,69 @@ static void initAnalytic()
     gAC = { A1,B1,A2,B2,a1,a2,P1,P2 };
 }
 
-static double uAnalytic(double x)
+static void initAnalyticMixed()
 {
-    initAnalytic();
+    if (gAC_mixed_init) return;
+    gAC_mixed_init = true;
+
+    double a1 = std::sqrt(Q1S / K1S);
+    double a2 = std::sqrt(Q2S / K2S);
+    double P1 = F1S / Q1S;
+    double P2 = F2S / Q2S;
+
+    double xi = XI, L = 1.0 - xi;
+    double ch1 = std::cosh(a1 * xi), sh1 = std::sinh(a1 * xi);
+    double ch2 = std::cosh(a2 * L), sh2 = std::sinh(a2 * L);
+    double r = K1S * a1 / (K2S * a2);
+
+    // Left BC: γ1*u1(0) - K1*u1'(0) = γ1*θ1
+    //   u1(0) = A1 + P1,  u1'(0) = B1*a1
+    //   γ1*(A1 + P1) - K1*a1*B1 = γ1*θ1
+    //   γ1*A1 - K1*a1*B1 = γ1*(θ1 - P1)
+    //   A1 = (θ1 - P1) + (K1*a1/γ1)*B1
+    double c0 = THETA1 - P1;
+    double c1 = K1S * a1 / GAMMA1;
+
+    // Right BC: γ2*u2(L) + K2*u2'(L) = γ2*θ2
+    //   u2(L) = A2*ch2 + B2*sh2 + P2
+    //   u2'(L) = a2*(A2*sh2 + B2*ch2)
+    //   A2*(γ2*ch2 + K2*a2*sh2) + B2*(γ2*sh2 + K2*a2*ch2) = γ2*(θ2 - P2)
+    double U = GAMMA2 * ch2 + K2S * a2 * sh2;
+    double V = GAMMA2 * sh2 + K2S * a2 * ch2;
+
+    // A2 = A1*ch1 + B1*sh1 + P1 - P2
+    // B2 = r*(A1*sh1 + B1*ch1)
+    // Substitute A1 = c0 + c1*B1:
+    //   A2 = (c0 + c1*B1)*ch1 + B1*sh1 + P1 - P2
+    //      = c0*ch1 + P1 - P2 + (c1*ch1 + sh1)*B1
+    //   B2 = r*((c0 + c1*B1)*sh1 + B1*ch1)
+    //      = r*c0*sh1 + r*(c1*sh1 + ch1)*B1
+    //
+    // A2*U + B2*V = γ2*(θ2 - P2)
+    //   (c0*ch1 + P1 - P2)*U + r*c0*sh1*V
+    //   + B1*[(c1*ch1 + sh1)*U + r*(c1*sh1 + ch1)*V] = γ2*(θ2 - P2)
+
+    double rhs = GAMMA2 * (THETA2 - P2) - (c0 * ch1 + P1 - P2) * U - r * c0 * sh1 * V;
+    double coef = (c1 * ch1 + sh1) * U + r * (c1 * sh1 + ch1) * V;
+    double B1 = rhs / coef;
+
+    double A1 = c0 + c1 * B1;
+    double A2 = A1 * ch1 + B1 * sh1 + P1 - P2;
+    double B2 = r * (A1 * sh1 + B1 * ch1);
+
+    gAC_mixed = { A1,B1,A2,B2,a1,a2,P1,P2 };
+}
+
+static double uAnalytic(double x, bool mixed = false)
+{
+    if (mixed) {
+        initAnalyticMixed();
+        auto& c = gAC_mixed;
+        if (x <= XI) return c.A1 * std::cosh(c.a1 * x) + c.B1 * std::sinh(c.a1 * x) + c.P1;
+        double s = x - XI;
+        return c.A2 * std::cosh(c.a2 * s) + c.B2 * std::sinh(c.a2 * s) + c.P2;
+    }
+    initAnalyticDirichlet();
     auto& c = gAC;
     if (x <= XI) return c.A1 * std::cosh(c.a1 * x) + c.B1 * std::sinh(c.a1 * x) + c.P1;
     double s = x - XI;
@@ -172,26 +222,20 @@ static Grid buildGrid(int n,
     g.d.resize(n + 1, 0); 
     g.phi.resize(n + 1, 0);
 
-    g.d[0] = 1 / (0.5 * h) * integrate(q1, 0, 0.5 * h, 200);
-    g.phi[0] = 1 / (0.5 * h) * integrate(f1, 0, 0.5 * h, 200);
+    g.d[0] = 1 / (0.5 * h) * integrate(q_fn, 0, 0.5 * h, 200);
+    g.phi[0] = 1 / (0.5 * h) * integrate(f_fn, 0, 0.5 * h, 200);
 
     for (int i = 1; i < n; i++) {
         g.a[i] = Kh[i - 1] / (h * h);
         double xl = g.x[i] - 0.5 * h;
         double xr = g.x[i] + 0.5 * h;
-        if (g.x[i] > XI - 1e-14 && g.x[i] < XI + 1e-14) {
-            g.d[i] = (integrate(q1, xl, XI, 100) + integrate(q2, XI, xr, 100)) / h;
-            g.phi[i] = (integrate(f1, xl, XI, 100) + integrate(f2, XI, xr, 100)) / h;
-        }
-        else {
-            g.d[i] = integrate(q_fn, xl, xr, 200) / h;
-            g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
-        }
+        g.d[i] = integrate(q_fn, xl, xr, 200) / h;
+        g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
     }
 
     g.a[n] = Kh[n - 1] / (h * h);
-    g.d[n] = 1 / (0.5 * h) * integrate(q2, n - 0.5 * h, n, 200);
-    g.phi[n] = 1 / (0.5 * h) * integrate(f2, n - 0.5 * h, n, 200);
+    g.d[n] = 1 / (0.5 * h) * integrate(q_fn, n - 0.5 * h, n, 200);
+    g.phi[n] = 1 / (0.5 * h) * integrate(f_fn, n - 0.5 * h, n, 200);
 
     return g;
 }
@@ -213,12 +257,12 @@ static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mi
     std::vector<double> al(n + 1, 0), be(n + 1, 0);
     if (mixed) {
         if (isTest) {
-            al[1] = (k1(0) / h) / (GAMMA1 + k1(0) / h);
-            be[1] = (GAMMA1 * THETA1) / (GAMMA1 + k1(0) / h);
+            al[1] = (K1S / h) / (GAMMA1 + K1S / h);
+            be[1] = (GAMMA1 * THETA1) / (GAMMA1 + K1S / h);
         }
         else {
-            al[1] = (g.a[1] / h) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] / h);
-            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] / h);
+            al[1] = (g.a[1] * h) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
+            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
         }
     }
     else {
@@ -234,14 +278,13 @@ static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mi
     // Backward substitution
     if (mixed) {
         if (isTest) {
-            double hi2 = (k2(1) / h) / (GAMMA2 + k2(1) / h);
-            double mu2 = (GAMMA2 * THETA2) / (GAMMA2 + k2(1) / h);
-            v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+            double koh = K2S / h;
+            v[n] = (GAMMA2 * THETA2 + koh * be[n]) / (GAMMA2 + koh * (1.0 - al[n]));
         }
         else {
-            double hi2 = (g.a[n] / h) / (GAMMA2 + 0.5 * h * g.d[n] + g.a[n] / h);
-            double mu2 = (GAMMA2 * THETA2 + 0.5 * h * g.phi[n]) / (GAMMA2 + 0.5 * h * g.d[n] + g.a[n] / h);
-            v[n] = (-hi2 * be[n] - mu2) / (hi2 * al[n] - 1);
+            double koh = g.a[n] * h;
+            v[n] = (GAMMA2 * THETA2 + 0.5 * h * g.phi[n] + koh * be[n])
+                 / (GAMMA2 + 0.5 * h * g.d[n] + koh * (1.0 - al[n]));
         }
     }
     else {
@@ -273,7 +316,7 @@ static SolveResult solveTest(int n, bool mixed)
     res.n = n; res.x = g.x; res.v = v; res.eps1 = 0; res.maxIdx = 0;
     res.u.resize(n + 1);
     for (int i = 0; i <= n; i++) {
-        res.u[i] = uAnalytic(g.x[i]);
+        res.u[i] = uAnalytic(g.x[i], mixed);
         double e = std::abs(res.u[i] - v[i]);
         if (e > res.eps1) { res.eps1 = e; res.maxIdx = i; }
     }

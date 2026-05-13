@@ -288,7 +288,12 @@ namespace CMLab3 {
             rtbTest->AppendText(String::Format(L"  q₁* = {0:F4},  q₂* = {1:F4}\r\n", Q1S, Q2S));
             rtbTest->AppendText(String::Format(L"  f₁* = {0:F4},  f₂* = {1:F6}\r\n\r\n", F1S, F2S));
 
-            initAnalytic();
+            if (checkMixed->Checked) {
+                initAnalyticMixed();
+            }
+            else {
+                initAnalyticDirichlet();
+            }
             rtbTest->SelectionFont = gcnew Drawing::Font("Consolas", 9.0f, FontStyle::Bold);
             rtbTest->SelectionColor = Color::FromArgb(0, 100, 0);
             rtbTest->AppendText(L"Аналитическое решение:\r\n");
