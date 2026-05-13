@@ -22,13 +22,11 @@ namespace CMLab3 {
 
         // Test tab
         ZedGraphControl^ zgTest;   // u(x) vs v(x)
-        ZedGraphControl^ zgTestErr;// error curve
         DataGridView^ dgvTest;
         RichTextBox^ rtbTest;
 
         // Main tab
         ZedGraphControl^ zgMain;
-        ZedGraphControl^ zgMainErr;
         DataGridView^ dgvMain;
         RichTextBox^ rtbMain;
 
@@ -179,8 +177,6 @@ namespace CMLab3 {
             // Main split: left info | right charts+table
             SplitContainer^ sc = gcnew SplitContainer();
             sc->Dock = DockStyle::Fill;
-            sc->SplitterDistance = 340;
-            sc->Panel1MinSize = 200;
 
             // LEFT: info RichTextBox
             rtbTest = gcnew RichTextBox();
@@ -198,15 +194,8 @@ namespace CMLab3 {
             scR->Orientation = Orientation::Horizontal;
             scR->SplitterDistance = 320;
 
-            // Charts side by side
-            SplitContainer^ scCharts = gcnew SplitContainer();
-            scCharts->Dock = DockStyle::Fill;
-
             zgTest = MakeZG(L"Аналитическое u(x) и численное v(x)");
-            zgTestErr = MakeZG(L"Погрешность u(xᵢ) − v(xᵢ)");
-            scCharts->Panel1->Controls->Add(zgTest);
-            scCharts->Panel2->Controls->Add(zgTestErr);
-            scR->Panel1->Controls->Add(scCharts);
+            scR->Panel1->Controls->Add(zgTest);
 
             // Table
             dgvTest = MakeDGV();
@@ -220,7 +209,7 @@ namespace CMLab3 {
         void BuildMainTab()
         {
             SplitContainer^ sc = gcnew SplitContainer();
-            sc->Dock = DockStyle::Fill; sc->SplitterDistance = 340;
+            sc->Dock = DockStyle::Fill;
 
             rtbMain = gcnew RichTextBox();
             rtbMain->Dock = DockStyle::Fill;
@@ -232,17 +221,12 @@ namespace CMLab3 {
             sc->Panel1->Controls->Add(rtbMain);
 
             SplitContainer^ scR = gcnew SplitContainer();
-            scR->Dock = DockStyle::Fill; scR->Orientation = Orientation::Horizontal;
+            scR->Dock = DockStyle::Fill;
+            scR->Orientation = Orientation::Horizontal;
             scR->SplitterDistance = 320;
 
-            SplitContainer^ scCharts = gcnew SplitContainer();
-            scCharts->Dock = DockStyle::Fill;
-
             zgMain = MakeZG(L"v(x) на сетке n  vs  v₂(x) на сетке 2n");
-            zgMainErr = MakeZG(L"Разность v(xᵢ) − v₂(x₂ᵢ)");
-            scCharts->Panel1->Controls->Add(zgMain);
-            scCharts->Panel2->Controls->Add(zgMainErr);
-            scR->Panel1->Controls->Add(scCharts);
+            scR->Panel1->Controls->Add(zgMain);
 
             dgvMain = MakeDGV();
             scR->Panel2->Controls->Add(dgvMain);
@@ -349,15 +333,21 @@ namespace CMLab3 {
 
                 PointPairList^ ppU = gcnew PointPairList();
                 PointPairList^ ppV = gcnew PointPairList();
+                PointPairList^ ppErr = gcnew PointPairList();
                 for (int i = 0; i <= n; i += step) {
                     ppU->Add(rt.x[i], rt.u[i]);
                     ppV->Add(rt.x[i], rt.v[i]);
+                    ppErr->Add(rt.x[i], rt.v[i]);
+                    ppErr->Add(rt.x[i], rt.u[i]);
+                    ppErr->Add(PointPairBase::Missing, PointPairBase::Missing);
                 }
 
                 LineItem^ cu = pane->AddCurve(L"u(x) аналит.", ppU,
                     Color::FromArgb(220, 50, 50), SymbolType::None);
                 LineItem^ cv = pane->AddCurve(L"v(x) числ.", ppV,
                     Color::FromArgb(30, 100, 200), SymbolType::None);
+                LineItem^ cErr = pane->AddCurve(L"погрешность", ppErr,
+                    Color::Green, SymbolType::None);
                 cu->Line->Width = 2.5f;
                 cv->Line->Width = 1.5f;
                 cv->Line->Style = System::Drawing::Drawing2D::DashStyle::Dash;
@@ -375,21 +365,6 @@ namespace CMLab3 {
 
                 pane->AxisChange();
                 zgTest->Invalidate();
-            }
-
-            // ── График погрешности ──
-            {
-                auto pane = zgTestErr->GraphPane;
-                pane->CurveList->Clear();
-                int step = std::max(1, n / 500);
-                PointPairList^ ppE = gcnew PointPairList();
-                for (int i = 0; i <= n; i += step)
-                    ppE->Add(rt.x[i], rt.u[i] - rt.v[i]);
-                LineItem^ ce = pane->AddCurve(L"u(xᵢ)−v(xᵢ)", ppE,
-                    Color::FromArgb(180, 30, 180), SymbolType::None);
-                ce->Line->Width = 1.5f;
-                pane->AxisChange();
-                zgTestErr->Invalidate();
             }
 
             // ── Таблица ──
@@ -472,14 +447,20 @@ namespace CMLab3 {
                 int step = std::max(1, n / 500);
                 PointPairList^ ppV = gcnew PointPairList();
                 PointPairList^ ppV2 = gcnew PointPairList();
+                PointPairList^ ppErr = gcnew PointPairList();
                 for (int i = 0; i <= n; i += step) {
                     ppV->Add(rm.x[i], rm.v[i]);
                     ppV2->Add(rm.x[i], rm.v2[i]);
+                    ppErr->Add(rm.x[i], rm.v[i]);
+                    ppErr->Add(rm.x[i], rm.v2[i]);
+                    ppErr->Add(PointPairBase::Missing, PointPairBase::Missing);
                 }
                 LineItem^ cv = pane->AddCurve(L"v(x), n", ppV,
                     Color::FromArgb(30, 100, 200), SymbolType::None);
                 LineItem^ cv2 = pane->AddCurve(L"v₂(x), 2n", ppV2,
                     Color::FromArgb(220, 80, 0), SymbolType::None);
+                LineItem^ cErr = pane->AddCurve(L"погрешность", ppErr,
+                    Color::Green, SymbolType::None);
                 cv->Line->Width = 2.0f;
                 cv2->Line->Width = 1.5f;
                 cv2->Line->Style = System::Drawing::Drawing2D::DashStyle::Dash;
@@ -495,21 +476,6 @@ namespace CMLab3 {
 
                 pane->AxisChange();
                 zgMain->Invalidate();
-            }
-
-            // ── График разности ──
-            {
-                auto pane = zgMainErr->GraphPane;
-                pane->CurveList->Clear();
-                int step = std::max(1, n / 500);
-                PointPairList^ ppE = gcnew PointPairList();
-                for (int i = 0; i <= n; i += step)
-                    ppE->Add(rm.x[i], rm.v[i] - rm.v2[i]);
-                LineItem^ ce = pane->AddCurve(L"v(xᵢ)−v₂(x₂ᵢ)", ppE,
-                    Color::FromArgb(180, 30, 180), SymbolType::None);
-                ce->Line->Width = 1.5f;
-                pane->AxisChange();
-                zgMainErr->Invalidate();
             }
 
             // ── Таблица ──

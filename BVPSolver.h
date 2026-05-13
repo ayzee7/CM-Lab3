@@ -1,40 +1,41 @@
 #pragma once
+#define _USE_MATH_DEFINES
 #include <vector>
 #include <cmath>
 #include <algorithm>
 #include <functional>
 
-static const double XI = 0.4;
+static const double XI = 0.5;
 static const double MU1 = 0.0;
-static const double MU2 = 1.0;
-static const double GAMMA1 = 1e10;
-static const double GAMMA2 = 1e10;
-static const double THETA1 = 1.0;
-static const double THETA2 = 0.0;
+static const double MU2 = 0.0;
+static const double GAMMA1 = 2.0;
+static const double GAMMA2 = 4.0;
+static const double THETA1 = 2.0;
+static const double THETA2 = 4.0;
 
 // ── Коэффициенты основной задачи ──
-static double k1(double x) { return x + 1.0; }
-static double k2(double x) { return x; }
-static double q1(double x) { return x; }
-static double q2(double x) { return x * x; }
-static double f1(double x) { return x; }
-static double f2(double x) { return std::exp(-x); }
+static double k1(double x) { return (x + 1.0) * (x + 1.0); }
+static double k2(double x) { return x * x; }
+static double q1(double x) { return std::exp(-x) * std::sqrt(M_E); }
+static double q2(double x) { return std::exp(-x) / std::sqrt(M_E); }
+static double f1(double x) { return std::cos(M_PI * x); }
+static double f2(double x) { return 1.0; }
 
-static double kMain(double x) { return x < XI ? k1(x) : k2(x); }
-static double qMain(double x) { return x < XI ? q1(x) : q2(x); }
-static double fMain(double x) { return x < XI ? f1(x) : f2(x); }
+static double kMain(double x) { return x <= XI ? k1(x) : k2(x); }
+static double qMain(double x) { return x <= XI ? q1(x) : q2(x); }
+static double fMain(double x) { return x <= XI ? f1(x) : f2(x); }
 
 // ── Коэффициенты тестовой задачи (кусочно-постоянные = пределы в xi) ──
-static const double K1S = XI + 1.0;           // 1.4
-static const double K2S = XI;                  // 0.4
-static const double Q1S = XI;                  // 0.4
-static const double Q2S = XI * XI;               // 0.16
-static const double F1S = XI;                  // 0.4
-static const double F2S = std::exp(-XI);       // ≈0.6703
+static const double K1S = k1(XI);
+static const double K2S = k2(XI);
+static const double Q1S = q1(XI);
+static const double Q2S = q2(XI);
+static const double F1S = f1(XI);
+static const double F2S = f2(XI);
 
-static double kTest(double x) { return x < XI ? K1S : K2S; }
-static double qTest(double x) { return x < XI ? Q1S : Q2S; }
-static double fTest(double x) { return x < XI ? F1S : F2S; }
+static double kTest(double x) { return x <= XI ? K1S : K2S; }
+static double qTest(double x) { return x <= XI ? Q1S : Q2S; }
+static double fTest(double x) { return x <= XI ? F1S : F2S; }
 
 // ─────────────────────────────────────────────────────────────
 // Аналитическое решение тестовой задачи
@@ -104,7 +105,7 @@ static double uAnalytic(double x)
 
 static double integrate(std::function<double(double)> fn,
     double a, double b,
-    int subPerSeg = 100)
+    int subPerSeg)
 {
     // Split at XI if it falls strictly inside (a,b)
     std::vector<double> pts = { a };
@@ -174,8 +175,14 @@ static Grid buildGrid(int n,
         g.a[i] = Kh[i - 1] / (h * h);
         double xl = g.x[i] - 0.5 * h;
         double xr = g.x[i] + 0.5 * h;
-        g.d[i] = integrate(q_fn, xl, xr, 200) / h;
-        g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
+        if (g.x[i] > XI - 1e-14 && g.x[i] < XI + 1e-14) {
+            g.d[i] = (integrate(q1, xl, XI, 100) + integrate(q2, XI, xr, 100)) / h;
+            g.phi[i] = (integrate(f1, xl, XI, 100) + integrate(f2, XI, xr, 100)) / h;
+        }
+        else {
+            g.d[i] = integrate(q_fn, xl, xr, 200) / h;
+            g.phi[i] = integrate(f_fn, xl, xr, 200) / h;
+        }
     }
     g.a[n] = Kh[n - 1] / (h * h);
     return g;
