@@ -167,7 +167,12 @@ static double integrate(std::function<double(double)> fn,
         double L = pts[s], R = pts[s + 1];
         int m = subPerSeg; if (m % 2) m++;
         double h = (R - L) / m;
-        double sum = fn(L) + fn(R);
+        // Если левый конец сегмента совпадает с XI, мы интегрируем правее
+        // разрыва. Коэффициенты определены через `x <= XI` => в самой точке
+        // XI вернётся ЛЕВАЯ ветвь, что даёт постоянную относительную ошибку
+        // ~ 1/(3·subPerSeg). Сдвигаем sample-точку внутрь сегмента.
+        double fL = (std::abs(L - XI) < 1e-12) ? fn(L + h * 1e-9) : fn(L);
+        double sum = fL + fn(R);
         for (int j = 1; j < m; j++)
             sum += (j % 2 == 0 ? 2.0 : 4.0) * fn(L + j * h);
         result += sum * h / 3.0;
@@ -234,8 +239,8 @@ static Grid buildGrid(int n,
     }
 
     g.a[n] = Kh[n - 1] / (h * h);
-    g.d[n] = 1 / (0.5 * h) * integrate(q_fn, n - 0.5 * h, n, 200);
-    g.phi[n] = 1 / (0.5 * h) * integrate(f_fn, n - 0.5 * h, n, 200);
+    g.d[n] = 1 / (0.5 * h) * integrate(q_fn, 1.0 - 0.5 * h, 1.0, 200);
+    g.phi[n] = 1 / (0.5 * h) * integrate(f_fn, 1.0 - 0.5 * h, 1.0, 200);
 
     return g;
 }
@@ -247,45 +252,36 @@ static Grid buildGrid(int n,
 // Граничные условия: v[0]=mu1, v[n]=mu2
 // ─────────────────────────────────────────────────────────────
 
-static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mixed, bool isTest)
+static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mixed)
 {
     int n = g.n;
     double h = 1.0 / n;
     std::vector<double> v(n + 1, 0);
 
-    // Forward sweep: alpha[i]=c_i/D_i*, beta[i]=rhs_i*/D_i*
+    // Граничные уравнения смешанной задачи выводятся балансом на полуячейках
+    // [0, h/2] и [1-h/2, 1] (см. вывод в шапке файла). Для тестовой задачи
+    // d[0]=Q1S, phi[0]=F1S и т.д. вычисляются точно — отдельной "isTest"
+    // ветки не требуется, и она бы давала только первый порядок.
     std::vector<double> al(n + 1, 0), be(n + 1, 0);
     if (mixed) {
-        if (isTest) {
-            al[1] = (K1S / h) / (GAMMA1 + K1S / h);
-            be[1] = (GAMMA1 * THETA1) / (GAMMA1 + K1S / h);
-        }
-        else {
-            al[1] = (g.a[1] * h) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
-            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
-        }
+        double denomL = GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h;
+        al[1] = (g.a[1] * h) / denomL;
+        be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / denomL;
     }
     else {
         al[1] = 0; be[1] = mu1;
     }
-    
+
     for (int i = 1; i <= n - 1; i++) {
         double D = g.a[i] + g.a[i + 1] + g.d[i] - g.a[i] * al[i];
         al[i + 1] = g.a[i + 1] / D;
         be[i + 1] = (g.phi[i] + g.a[i] * be[i]) / D;
     }
 
-    // Backward substitution
     if (mixed) {
-        if (isTest) {
-            double koh = K2S / h;
-            v[n] = (GAMMA2 * THETA2 + koh * be[n]) / (GAMMA2 + koh * (1.0 - al[n]));
-        }
-        else {
-            double koh = g.a[n] * h;
-            v[n] = (GAMMA2 * THETA2 + 0.5 * h * g.phi[n] + koh * be[n])
-                 / (GAMMA2 + 0.5 * h * g.d[n] + koh * (1.0 - al[n]));
-        }
+        double koh = g.a[n] * h;
+        v[n] = (GAMMA2 * THETA2 + 0.5 * h * g.phi[n] + koh * be[n])
+             / (GAMMA2 + 0.5 * h * g.d[n] + koh * (1.0 - al[n]));
     }
     else {
         v[n] = mu2;
@@ -310,7 +306,7 @@ struct SolveResult {
 static SolveResult solveTest(int n, bool mixed)
 {
     Grid g = buildGrid(n, kTest, qTest, fTest);
-    auto v = thomas(g, MU1, MU2, mixed, true);
+    auto v = thomas(g, MU1, MU2, mixed);
 
     SolveResult res;
     res.n = n; res.x = g.x; res.v = v; res.eps1 = 0; res.maxIdx = 0;
@@ -328,8 +324,8 @@ static SolveResult solveMain(int n, bool mixed)
 {
     Grid g = buildGrid(n, kMain, qMain, fMain);
     Grid g2 = buildGrid(2 * n, kMain, qMain, fMain);
-    auto v = thomas(g, MU1, MU2, mixed, false);
-    auto v2 = thomas(g2, MU1, MU2, mixed, false);
+    auto v = thomas(g, MU1, MU2, mixed);
+    auto v2 = thomas(g2, MU1, MU2, mixed);
 
     SolveResult res;
     res.n = n; res.x = g.x; res.v = v; res.eps2 = 0; res.maxIdx = 0;
