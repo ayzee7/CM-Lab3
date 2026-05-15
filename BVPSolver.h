@@ -234,8 +234,8 @@ static Grid buildGrid(int n,
     }
 
     g.a[n] = Kh[n - 1] / (h * h);
-    g.d[n] = 1 / (0.5 * h) * integrate(q_fn, n - 0.5 * h, n, 200);
-    g.phi[n] = 1 / (0.5 * h) * integrate(f_fn, n - 0.5 * h, n, 200);
+    g.d[n] = 1 / (0.5 * h) * integrate(q_fn, 1 - 0.5 * h, 1, 200);
+    g.phi[n] = 1 / (0.5 * h) * integrate(f_fn, 1 - 0.5 * h, 1, 200);
 
     return g;
 }
