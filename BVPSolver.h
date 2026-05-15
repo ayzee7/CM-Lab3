@@ -167,7 +167,8 @@ static double integrate(std::function<double(double)> fn,
         double L = pts[s], R = pts[s + 1];
         int m = subPerSeg; if (m % 2) m++;
         double h = (R - L) / m;
-        double sum = fn(L) + fn(R);
+        double fL = (std::abs(L - XI) < 1e-12) ? fn(L + h * 1e-9) : fn(L);
+        double sum = fL + fn(R);
         for (int j = 1; j < m; j++)
             sum += (j % 2 == 0 ? 2.0 : 4.0) * fn(L + j * h);
         result += sum * h / 3.0;
@@ -261,8 +262,9 @@ static std::vector<double> thomas(const Grid& g, double mu1, double mu2, bool mi
             be[1] = (GAMMA1 * THETA1) / (GAMMA1 + K1S / h);
         }
         else {
-            al[1] = (g.a[1] * h) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
-            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + g.a[1] * h);
+            double koh = g.a[1] * h;
+            al[1] = koh / (GAMMA1 + 0.5 * h * g.d[0] + koh);
+            be[1] = (GAMMA1 * THETA1 + 0.5 * h * g.phi[0]) / (GAMMA1 + 0.5 * h * g.d[0] + koh);
         }
     }
     else {
