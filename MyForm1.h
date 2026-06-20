@@ -425,7 +425,7 @@ namespace CMLab3 {
             rtbMain->SelectionColor = Color::Black;
             rtbMain->AppendText(L"Вариант 4:\r\n");
             rtbMain->AppendText(L"  k₁(x)=(x+1)²,  k₂(x)=x²\r\n");
-            rtbMain->AppendText(L"  q₁(x)=e⁻ˣ√e,      q₂(x)=e⁻ˣ/√e\r\n");
+            rtbMain->AppendText(L"  q₁(x)=e⁻ˣ√e,      q₂(x)=eˣ/√e\r\n");
             rtbMain->AppendText(L"  f₁(x)=cos(πx),    f₂(x)=1\r\n\r\n");
             if (checkMixed->Checked) {
                 rtbMain->AppendText(L"Параметры смешанной краевой задачи:\r\n");

@@ -17,7 +17,7 @@ static const double THETA2 = 4.0;
 static double k1(double x) { return (x + 1.0) * (x + 1.0); }
 static double k2(double x) { return x * x; }
 static double q1(double x) { return std::exp(-x) * std::sqrt(M_E); }
-static double q2(double x) { return std::exp(-x) / std::sqrt(M_E); }
+static double q2(double x) { return std::exp(x) / std::sqrt(M_E); }
 static double f1(double x) { return std::cos(M_PI * x); }
 static double f2(double x) { return 1.0; }
 
