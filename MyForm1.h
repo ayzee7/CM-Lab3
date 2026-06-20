@@ -294,6 +294,8 @@ namespace CMLab3 {
             else {
                 initAnalyticDirichlet();
             }
+            AnalyticCoeffs* pAC = &gAC;
+            if (checkMixed->Checked) pAC = &gAC_mixed;
             rtbTest->SelectionFont = gcnew Drawing::Font("Consolas", 9.0f, FontStyle::Bold);
             rtbTest->SelectionColor = Color::FromArgb(0, 100, 0);
             rtbTest->AppendText(L"Аналитическое решение:\r\n");
@@ -304,13 +306,13 @@ namespace CMLab3 {
                 L"  u = {0:F6}·ch({1:F4}·x)\r\n"
                 L"    + {2:F6}·sh({3:F4}·x)\r\n"
                 L"    + {4:F6}\r\n\r\n",
-                gAC.A1, gAC.a1, gAC.B1, gAC.a1, gAC.P1));
+                pAC->A1, pAC->a1, pAC->B1, pAC->a1, pAC->P1));
             rtbTest->AppendText(L"x ∈ (ξ, 1]:\r\n");
             rtbTest->AppendText(String::Format(
                 L"  u = {0:F6}·ch({1:F4}·(x-ξ))\r\n"
                 L"    + {2:F6}·sh({3:F4}·(x-ξ))\r\n"
                 L"    + {4:F6}\r\n\r\n",
-                gAC.A2, gAC.a2, gAC.B2, gAC.a2, gAC.P2));
+                pAC->A2, pAC->a2, pAC->B2, pAC->a2, pAC->P2));
 
             rtbTest->SelectionFont = gcnew Drawing::Font("Consolas", 9.5f, FontStyle::Bold);
             rtbTest->SelectionColor = Color::FromArgb(160, 0, 0);
@@ -363,7 +365,7 @@ namespace CMLab3 {
                 PointPairList^ ppXi = gcnew PointPairList();
                 ppXi->Add(XI, yMin - 0.05 * (yMax - yMin));
                 ppXi->Add(XI, yMax + 0.05 * (yMax - yMin));
-                LineItem^ cxi = pane->AddCurve(L"ξ=0.4", ppXi,
+                LineItem^ cxi = pane->AddCurve(L"ξ=0.5", ppXi,
                     Color::FromArgb(150, 150, 0), SymbolType::None);
                 cxi->Line->Width = 1.0f;
                 cxi->Line->Style = System::Drawing::Drawing2D::DashStyle::DashDot;
@@ -423,7 +425,7 @@ namespace CMLab3 {
             rtbMain->SelectionColor = Color::Black;
             rtbMain->AppendText(L"Вариант 4:\r\n");
             rtbMain->AppendText(L"  k₁(x)=(x+1)²,  k₂(x)=x²\r\n");
-            rtbMain->AppendText(L"  q₁(x)=e⁻ˣ√e,    q₂(x)=/eˣ√e\r\n");
+            rtbMain->AppendText(L"  q₁(x)=e⁻ˣ√e,      q₂(x)=e⁻ˣ/√e\r\n");
             rtbMain->AppendText(L"  f₁(x)=cos(πx),    f₂(x)=1\r\n\r\n");
             if (checkMixed->Checked) {
                 rtbMain->AppendText(L"Параметры смешанной краевой задачи:\r\n");
